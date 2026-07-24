@@ -1,59 +1,46 @@
 """
-Template app.py untuk deploy ke Render.com (free tier) pakai FastAPI.
-
-CARA PAKAI:
-1. Push folder ini (app.py, requirements.txt, folder model) ke repo GitHub kamu
-2. Di Render.com: New > Web Service > connect ke repo GitHub tersebut
-3. Build Command: pip install -r requirements.txt
-4. Start Command: uvicorn app:app --host 0.0.0.0 --port $PORT
-5. Pilih plan "Free"
-6. Setelah deploy selesai, Render kasih URL publik (contoh:
-   https://nama-service-kamu.onrender.com), endpoint prediksinya jadi:
-   https://nama-service-kamu.onrender.com/predict
-
-CATATAN: di free tier, server "tidur" setelah beberapa menit tanpa traffic.
-Request pertama setelah idle akan lambat (cold start), request berikutnya normal.
-
-TODO: SESUAIKAN bagian yang ditandai sesuai struktur model kamu.
+Backend FastAPI Skrining Kesehatan Mental
 """
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import torch
+import numpy as np
 from transformers import AutoTokenizer, AutoModelForSequenceClassification
 
-# TODO: SESUAIKAN -- ganti dengan path/nama model hasil fine-tuning kamu
-MODEL_PATH = "nama-username-kamu/nama-model-kamu"  # atau path folder lokal
+HF_REPO = "athyhns/skrining-mental-models"
 
-LABELS = ["Skizofrenia", "Bipolar", "Depresi"]
+LABELS = ["Skizofrenia", "Gangguan Bipolar", "Depresi"]
 THRESHOLD = 0.5
 
 app = FastAPI(title="API Skrining Kesehatan Mental")
 
-# Izinkan request dari Apps Script (server-side, tapi CORS tetap dijaga aman)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # TODO: SESUAIKAN -- persempit ke domain Apps Script kamu kalau mau lebih aman
+    allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-tokenizer = AutoTokenizer.from_pretrained(MODEL_PATH)
-model = AutoModelForSequenceClassification.from_pretrained(MODEL_PATH)
-model.eval()
+# Load Model Penyakit
+print("Memuat Model Penyakit dari Hugging Face...")
+tokenizer_penyakit = AutoTokenizer.from_pretrained(HF_REPO, subfolder="indobert_mental_health_final")
+model_penyakit = AutoModelForSequenceClassification.from_pretrained(HF_REPO, subfolder="indobert_mental_health_final")
+model_penyakit.eval()
 
+# Load Model Urgensi
+print("Memuat Model Urgensi dari Hugging Face...")
+# Tokenizer bisa pakai yang penyakit karena sama-sama berbasis IndoBERT
+model_urgensi = AutoModelForSequenceClassification.from_pretrained(HF_REPO, subfolder="indobert_urgensi_final")
+model_urgensi.eval()
 
 class TextInput(BaseModel):
     text: str
 
-
 @app.get("/")
 def health_check():
-    # Endpoint ini berguna buat ngecek server hidup, dan juga dipakai
-    # layanan "keep-alive" kalau kamu mau kurangi cold start (opsional)
-    return {"status": "ok"}
-
+    return {"status": "ok", "message": "API Skrining Kesehatan Mental Aktif dan siap menerima traffic!"}
 
 @app.post("/predict")
 def predict(input_data: TextInput):
@@ -62,30 +49,43 @@ def predict(input_data: TextInput):
     if not text or not text.strip():
         return {"error": "Teks tidak boleh kosong"}
 
-    inputs = tokenizer(
+    # 1. Prediksi Penyakit
+    inputs = tokenizer_penyakit(
         text, return_tensors="pt", truncation=True, max_length=512, padding=True
     )
 
     with torch.no_grad():
-        outputs = model(**inputs)
-        probs = torch.sigmoid(outputs.logits).squeeze().tolist()
+        out_penyakit = model_penyakit(**inputs)
+        probs_p = torch.sigmoid(out_penyakit.logits).squeeze().tolist()
 
-    if isinstance(probs, float):
-        probs = [probs]
+    if isinstance(probs_p, float):
+        probs_p = [probs_p]
 
     hasil_label = {}
     label_aktif = []
-    for label, prob in zip(LABELS, probs):
+    for label, prob in zip(LABELS, probs_p):
         hasil_label[label] = round(prob, 4)
         if prob >= THRESHOLD:
             label_aktif.append(label)
 
-    # TODO: SESUAIKAN -- kalau kamu punya head/model terpisah untuk skor
-    # urgensi, panggil di sini dan masukkan hasilnya ke response
-    urgensi = "Belum diimplementasikan"
+    # 2. Prediksi Urgensi
+    with torch.no_grad():
+        out_urgensi = model_urgensi(**inputs)
+        logits_u = out_urgensi.logits
+        
+    pred_urgensi_idx = np.argmax(logits_u.numpy()[0])
+    urgensi_asli = int(pred_urgensi_idx) + 1 
+    
+    if urgensi_asli == 3:
+        urgensi_teks = "TINGGI (Ada Indikasi Krisis / Ancaman)"
+    elif urgensi_asli == 2:
+        urgensi_teks = "SEDANG (Gangguan Emosional Cukup Mengganggu)"
+    else:
+        urgensi_teks = "RENDAH (Curhatan Biasa / Informasional)"
 
     return {
         "label_probabilitas": hasil_label,
         "label_terdeteksi": label_aktif if label_aktif else ["Tidak terdeteksi gejala signifikan"],
-        "skor_urgensi": urgensi,
+        "skor_urgensi": urgensi_teks,
+        "urgensi_level": urgensi_asli
     }
