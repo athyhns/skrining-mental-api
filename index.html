@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>ATHNIME - Anime Explorer</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link href="https://fonts.googleapis.com/css?family=Montserrat:700,400&display=swap" rel="stylesheet">
+    <style>
+        body {
+            margin: 0;
+            font-family: 'Montserrat', sans-serif;
+            background: linear-gradient(135deg, #232526 0%, #414345 100%);
+            color: #fff;
+            min-height: 100vh;
+        }
+        header {
+            background: rgba(30, 30, 30, 0.95);
+            padding: 2rem 0 1rem 0;
+            text-align: center;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+        }
+        header h1 {
+            margin: 0;
+            font-size: 2.5rem;
+            letter-spacing: 2px;
+            color: #ffb347;
+        }
+        header p {
+            margin: 0.5rem 0 0 0;
+            color: #ccc;
+            font-size: 1.1rem;
+        }
+        .search-bar {
+            margin: 2rem auto 1rem auto;
+            display: flex;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+        .search-bar input {
+            padding: 0.7rem 1rem;
+            border-radius: 25px;
+            border: none;
+            width: 300px;
+            font-size: 1rem;
+            outline: none;
+        }
+        .search-bar button {
+            padding: 0.7rem 1.5rem;
+            border-radius: 25px;
+            border: none;
+            background: #ffb347;
+            color: #232526;
+            font-weight: bold;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .search-bar button:hover {
+            background: #ffcc80;
+        }
+        .anime-list {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 2rem;
+            padding: 2rem;
+            max-width: 1200px;
+            margin: auto;
+        }
+        .anime-card {
+            background: rgba(40, 40, 40, 0.95);
+            border-radius: 18px;
+            overflow: hidden;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.25);
+            display: flex;
+            flex-direction: column;
+            transition: transform 0.2s;
+        }
+        .anime-card:hover {
+            transform: translateY(-8px) scale(1.03);
+        }
+        .anime-card img {
+            width: 100%;
+            height: 320px;
+            object-fit: cover;
+            background: #222;
+        }
+        .anime-card-content {
+            padding: 1rem;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .anime-title {
+            font-size: 1.1rem;
+            font-weight: bold;
+            margin-bottom: 0.5rem;
+            color: #ffb347;
+            min-height: 48px;
+        }
+        .anime-info {
+            font-size: 0.95rem;
+            color: #bbb;
+            margin-bottom: 0.5rem;
+        }
+        .anime-synopsis {
+            font-size: 0.92rem;
+            color: #ccc;
+            margin-bottom: 0.5rem;
+            max-height: 60px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .anime-link {
+            text-decoration: none;
+            color: #ffb347;
+            font-weight: bold;
+            margin-top: auto;
+            transition: color 0.2s;
+        }
+        .anime-link:hover {
+            color: #ffd580;
+        }
+        @media (max-width: 600px) {
+            .anime-list {
+                padding: 1rem;
+                gap: 1rem;
+            }
+            .anime-card img {
+                height: 200px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>ATHNIME</h1>
+        <p>Explore your favorite anime using the Jikan API!</p>
+    </header>
+    <div class="search-bar">
+        <input type="text" id="searchInput" placeholder="Search anime...">
+        <button onclick="searchAnime()">Search</button>
+    </div>
+    <section class="recommendation-list" id="recommendationList" style="max-width:1200px;margin:auto;padding:0 2rem 1rem 2rem;">
+        <!-- Rekomendasi anime akan muncul di sini -->
+    </section>
+    <section class="anime-list" id="animeList">
+        <!-- Anime cards will be rendered here -->
+    </section>
+    <script>
+        const animeList = document.getElementById('animeList');
+        const searchInput = document.getElementById('searchInput');
+        const recommendationList = document.getElementById('recommendationList');
+
+        // Fetch top anime on load
+        window.onload = () => {
+            showRecommendations();
+            fetchAnime('top/anime');
+        };
+
+        function searchAnime() {
+            const query = searchInput.value.trim();
+            if (query) {
+                recommendationList.innerHTML = ''; // Sembunyikan rekomendasi saat search
+                fetchAnime(`anime?q=${encodeURIComponent(query)}&order_by=score&sort=desc`);
+            } else {
+                showRecommendations();
+                fetchAnime('top/anime');
+            }
+        }
+
+        async function showRecommendations() {
+            recommendationList.innerHTML = '<p style="text-align:center;">Loading recommendations...</p>';
+            try {
+                const res = await fetch('https://api.jikan.moe/v4/top/anime?limit=3');
+                const data = await res.json();
+                const animes = data.data || [];
+                if (animes.length === 0) {
+                    recommendationList.innerHTML = '';
+                    return;
+                }
+                recommendationList.innerHTML = `
+                    <h2 style="color:#ffb347;margin-bottom:1rem;">Rekomendasi Anime</h2>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1.5rem;">
+                        ${animes.map(anime => `
+                            <div class="anime-card">
+                                <img src="${anime.images.jpg.image_url}" alt="${anime.title}">
+                                <div class="anime-card-content">
+                                    <div class="anime-title">${anime.title}</div>
+                                    <div class="anime-info">Score: ${anime.score || '-'} | Episodes: ${anime.episodes || '-'}</div>
+                                    <div class="anime-synopsis">${anime.synopsis ? anime.synopsis.substring(0, 120) + '...' : 'No synopsis.'}</div>
+                                    <a class="anime-link" href="${anime.url}" target="_blank">More Info</a>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            } catch (e) {
+                recommendationList.innerHTML = '';
+            }
+        }
+
+        async function fetchAnime(endpoint) {
+            animeList.innerHTML = '<p style="grid-column: 1/-1; text-align:center;">Loading...</p>';
+            try {
+                const res = await fetch(`https://api.jikan.moe/v4/${endpoint}&limit=12`);
+                const data = await res.json();
+                const animes = data.data || [];
+                if (animes.length === 0) {
+                    animeList.innerHTML = '<p style="grid-column: 1/-1; text-align:center;">No anime found.</p>';
+                    return;
+                }
+                animeList.innerHTML = '';
+                animes.forEach(anime => {
+                    animeList.innerHTML += `
+                        <div class="anime-card">
+                            <img src="${anime.images.jpg.image_url}" alt="${anime.title}">
+                            <div class="anime-card-content">
+                                <div class="anime-title">${anime.title}</div>
+                                <div class="anime-info">Score: ${anime.score || '-'} | Episodes: ${anime.episodes || '-'}</div>
+                                <div class="anime-synopsis">${anime.synopsis ? anime.synopsis.substring(0, 120) + '...' : 'No synopsis.'}</div>
+                                <a class="anime-link" href="${anime.url}" target="_blank">More Info</a>
+                            </div>
+                        </div>
+                    `;
+                });
+            } catch (e) {
+                animeList.innerHTML = '<p style="grid-column: 1/-1; text-align:center;">Failed to load data.</p>';
+            }
+        }
+
+        // Enter key triggers search
+        searchInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') searchAnime();
+        });
+    </script>
+</body>
+</html>
